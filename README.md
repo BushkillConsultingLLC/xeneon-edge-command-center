@@ -115,6 +115,8 @@ The Command Center raises these by itself, and each can be turned off in setting
 
 Anything else can add alerts by writing `alerts.json` in the app folder, for example a scheduled AI task that checks new freelance postings or a site's analytics. See `alerts.example.json`. Each alert needs an `id`; `level` is `high` or `info`; `url` must be an https link; alerts past their `expires` time are skipped. Dismissed ids are remembered for a week, so keep an alert's id the same each time you write the file. The bar only opens links that are in the current file or on known video-meeting hosts.
 
+If the task writing alerts can't reach this folder (for example a cloud task), have it add a new `alerts-<time>.json` file in the same shape to a cloud folder that syncs down to this Mac (for example Google Drive synced to a NAS share), and put that folder's local path in `alerts-folder.txt` in the app folder. The server checks it every minute and uses the file with the newest `updated` time.
+
 ## AI task card
 
 The task card shows what your assistant is doing right now: the request, the last few steps ("Reading index.html", "Editing app.js", "Push the change to GitHub") and whether it is working, waiting on you, or done.

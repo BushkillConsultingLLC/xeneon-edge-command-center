@@ -731,6 +731,67 @@ def file_alerts():
     return out, (raw.get("updated") if isinstance(raw, dict) else None)
 
 
+# Optional synced folder. If alerts-folder.txt holds the path of a folder (for example a
+# cloud drive folder synced down to a NAS share mounted on this Mac), the server checks it
+# every minute, takes the alerts-*.json file with the newest "updated" time and saves it
+# as alerts.json. This lets a cloud task feed the bar without write access to this folder:
+# it only has to add a new file to the cloud folder each run.
+ALERTS_FOLDER_FILE = os.path.join(ROOT, "alerts-folder.txt")
+ALERTS_POLL_SECONDS = 60
+
+
+def _alerts_folder():
+    try:
+        with open(ALERTS_FOLDER_FILE) as f:
+            path = os.path.expanduser(f.read().strip())
+    except Exception:
+        return ""
+    return path if path and os.path.isdir(path) else ""
+
+
+def _pull_alerts_folder():
+    folder = _alerts_folder()
+    if not folder:
+        return False
+    best, best_t = None, None
+    for name in os.listdir(folder):
+        if not (name.startswith("alerts-") and name.endswith(".json")):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8-sig") as f:
+                raw = json.load(f)
+        except Exception:
+            continue
+        if not isinstance(raw, dict) or not isinstance(raw.get("alerts"), list):
+            continue
+        t = _parse_time(raw.get("updated")) or 0
+        if best_t is None or t > best_t:
+            best, best_t = raw, t
+    if best is None:
+        return False
+    try:
+        with open(ALERTS_FILE) as f:
+            cur = json.load(f)
+        if (_parse_time(cur.get("updated")) or 0) >= best_t:
+            return True
+    except Exception:
+        pass
+    tmp = ALERTS_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(best, f, indent=2)
+    os.replace(tmp, ALERTS_FILE)
+    return True
+
+
+def _alerts_folder_loop():
+    while True:
+        try:
+            _pull_alerts_folder()
+        except Exception as e:
+            print("alerts folder:", e)
+        time.sleep(ALERTS_POLL_SECONDS)
+
+
 def alerts_view():
     items, updated = file_alerts()
     return {"ok": True, "alerts": items, "updated": updated, "dismissed": list(_dismissed().keys())}
@@ -2093,6 +2154,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=_claude_watch_loop, daemon=True).start()
+    threading.Thread(target=_alerts_folder_loop, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print("Command Center running at http://127.0.0.1:%d" % PORT)
     srv.serve_forever()
