@@ -1706,6 +1706,7 @@ async function loadLightRows() {
   const box = $("lightrows");
   $("feedId").value = ""; $("feedSecret").value = "";
   $("feedId").placeholder = hasFeed ? "Key saved ✓ (paste a new one to replace it)" : "ends in .access";
+  $("feedSecret").placeholder = hasFeed ? "Secret saved ✓" : "Paste the secret";
   $("goveeKey").value = "";
   $("goveeKey").placeholder = hasGovee ? "Key saved ✓ (paste a new one to replace it)" : "Paste the key Govee emailed you";
   if (!hasGovee) { box.textContent = "After you save a key, your lights appear here."; return; }
