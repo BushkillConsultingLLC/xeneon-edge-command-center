@@ -405,6 +405,16 @@
   .bdg.closed b { display: none; }
 
   /* ---------- reminders ---------- */
+  .dlist { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .drow { display: flex; flex-direction: column; gap: 2px; text-align: left; background: rgba(255,255,255,.04); border: 0; border-radius: 10px;
+    padding: 8px 12px; color: var(--fg); box-shadow: inset 3px 0 0 var(--dim); min-height: 48px; justify-content: center; }
+  .drow.hot { box-shadow: inset 3px 0 0 var(--red); }
+  .drow.dim .dt { color: var(--muted); }
+  .drow .dt { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drow .dm { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dupd { font-size: 12px; color: var(--dim); margin-top: 6px; }
+  .panel[data-h="1"] .drow .dm, .panel[data-h="1"] .dupd { display: none; }
+  .panel[data-h="1"] .drow { min-height: 34px; padding: 4px 10px; }
   .rems { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 2px; margin-top: 12px; }
   .rem { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 6px; min-height: 48px; }
   .rem .ck { width: 44px; height: 44px; border: 0; background: none; display: flex; align-items: center; justify-content: center; padding: 0; }
@@ -574,6 +584,19 @@
     <div class="ntiles" id="ntiles"><div class="empty">Loading…</div></div>
   </section>
 
+  <!-- CLIENT COMMENTS -->
+  <section class="panel" id="cmp">
+    <div class="label">Client comments<span class="sp"></span><span class="pill" id="cmcount"></span></div>
+    <div class="dlist" id="cmlist"><div class="empty">Loading…</div></div>
+  </section>
+
+  <!-- NEEDS ATTENTION (from the dashboard) -->
+  <section class="panel" id="attp">
+    <div class="label" id="attlabel">Needs attention<span class="sp"></span><span class="pill" id="attcount"></span></div>
+    <div class="dlist" id="attlist"><div class="empty">Loading…</div></div>
+    <div class="dupd" id="attupd"></div>
+  </section>
+
   <!-- REMINDERS -->
   <section class="panel" id="remp">
     <div class="label" id="remlabel">Reminders<span class="sp"></span><span class="pill" id="remcount"></span></div>
@@ -722,6 +745,14 @@
     <div class="hint">Claude Code and Codex can fill that card automatically: see "AI task card" in the README.</div>
       </div>
     </details>
+    <details class="sec" data-sec="comments">
+      <summary><span class="car"></span>Client comments<span class="sub">Feed from the client previews</span></summary>
+      <div class="secb">
+    <div class="hint" style="margin:0 0 10px">Shows open comments from every client preview on bushkillconsulting.com, updated every minute. Uses a Cloudflare service token (it can only read the comment feed). Stored only on this Mac.</div>
+    <div class="fld"><label for="feedId">Client ID</label><input id="feedId" autocomplete="off" spellcheck="false" placeholder="ends in .access"></div>
+    <div class="fld"><label for="feedSecret">Client Secret</label><input id="feedSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the secret"></div>
+      </div>
+    </details>
     <details class="sec" data-sec="alerts">
       <summary><span class="car"></span>Alerts<span class="sub">The bar across the top of the Edge</span></summary>
       <div class="secb">
@@ -770,9 +801,9 @@ const PALETTE = ["#6aa8ff", "#1ed760", "#c3a6ff", "#f5b942", "#ff8a65", "#4dd0e1
 /* =========================================================
    LAYOUT (which panels show, how wide, in what order)
    ========================================================= */
-const PANEL_EL = { calendar: "cal", messages: "msgp", notifications: "notif", music: "spot", ai: "cl", reminders: "remp", weather: "wxp", actions: "actp", lights: "lightp", hotkeys: "hkp" };
-const PANEL_NAME = { calendar: "Calendar", messages: "Messages", notifications: "Notifications", music: "Music", ai: "AI assistant", reminders: "Reminders", weather: "Weather", actions: "Quick Actions", lights: "Lights", hotkeys: "Hot Keys" };
-const PANEL_COLOR = { calendar: "#6aa8ff", messages: "#c3a6ff", notifications: "#f2555a", music: "#1ed760", ai: "#d97757", reminders: "#f5b942", weather: "#4dd0e1", actions: "#b0bec5", lights: "#ffd166", hotkeys: "#9575cd" };
+const PANEL_EL = { calendar: "cal", messages: "msgp", notifications: "notif", music: "spot", ai: "cl", reminders: "remp", weather: "wxp", actions: "actp", lights: "lightp", hotkeys: "hkp", comments: "cmp", attention: "attp" };
+const PANEL_NAME = { calendar: "Calendar", messages: "Messages", notifications: "Notifications", music: "Music", ai: "AI assistant", reminders: "Reminders", weather: "Weather", actions: "Quick Actions", lights: "Lights", hotkeys: "Hot Keys", comments: "Client comments", attention: "Needs attention" };
+const PANEL_COLOR = { calendar: "#6aa8ff", messages: "#c3a6ff", notifications: "#f2555a", music: "#1ed760", ai: "#d97757", reminders: "#f5b942", weather: "#4dd0e1", actions: "#b0bec5", lights: "#ffd166", hotkeys: "#9575cd", comments: "#e07a5f", attention: "#f2555a" };
 const GW = 8, GH = 4;      // the Edge as a grid: 8 cells across, 4 down
 let layout = { boxes: { calendar: [0, 0, 2, 4], messages: [2, 0, 2, 4], music: [4, 0, 2, 4], ai: [6, 0, 2, 2], reminders: [6, 2, 2, 2] }, music: "spotify", ai: "claude", aiTask: true };
 const panelOn = id => !!(layout.boxes || {})[id];
@@ -808,7 +839,7 @@ function applyLayout() {
     }
   });
   if (SETTINGS_PAGE) return;     // the settings tab shows no panels
-  loadBadges(); loadReminders(false); loadWeather(); renderActions(); loadLights(); hkSig = ""; loadHotkeys(); loadAlerts();
+  loadBadges(); loadReminders(false); loadWeather(); renderActions(); loadLights(); hkSig = ""; loadHotkeys(); loadAlerts(); loadComments(); loadAttention();
   applyAi();
   applyMusicMode();
 }
@@ -821,7 +852,7 @@ async function loadLayout() {
     const c = await (await fetch("/api/config")).json();
     if (c.layout) layout = c.layout;
     if (c.prefs) prefs = c.prefs;
-    hasGovee = !!c.hasGoveeKey;
+    hasGovee = !!c.hasGoveeKey; hasFeed = !!c.hasFeedKey;
     cfgRev = c.rev || 0;
     // one-time move of settings that older versions kept only in this window
     const oldCid = store.get("spotify" + "ClientId", "");
@@ -845,7 +876,7 @@ async function postConfig(body) {
 let setDirty = false;
 async function reloadSettings() {
   const c = await (await fetch("/api/config")).json();
-  layout = c.layout || layout; prefs = c.prefs || prefs; hasGovee = !!c.hasGoveeKey; cfgRev = c.rev;
+  layout = c.layout || layout; prefs = c.prefs || prefs; hasGovee = !!c.hasGoveeKey; hasFeed = !!c.hasFeedKey; cfgRev = c.rev;
   await openSetup(); setDirty = false;
 }
 if (SETTINGS_PAGE) {
@@ -871,7 +902,7 @@ async function watchConfig() {
     const c = await (await fetch("/api/config")).json();
     if (cfgRev >= 0 && c.rev !== cfgRev) {
       const oldCid = prefs.spotifyClientId;
-      layout = c.layout || layout; prefs = c.prefs || prefs; cfgRev = c.rev; hasGovee = !!c.hasGoveeKey;
+      layout = c.layout || layout; prefs = c.prefs || prefs; cfgRev = c.rev; hasGovee = !!c.hasGoveeKey; hasFeed = !!c.hasFeedKey;
       if (oldCid !== prefs.spotifyClientId || String(prefs.spotifyReset || 0) !== store.get("spReset", "0")) {
         ["spAccess", "spRefresh", "spExpires"].forEach(store.del);
         store.set("spReset", String(prefs.spotifyReset || 0));
@@ -1673,6 +1704,8 @@ setInterval(() => { if (Date.now() - lightsLast > 60000) loadLights(); }, 15000)
 
 async function loadLightRows() {
   const box = $("lightrows");
+  $("feedId").value = ""; $("feedSecret").value = "";
+  $("feedId").placeholder = hasFeed ? "Key saved ✓ (paste a new one to replace it)" : "ends in .access";
   $("goveeKey").value = "";
   $("goveeKey").placeholder = hasGovee ? "Key saved ✓ (paste a new one to replace it)" : "Paste the key Govee emailed you";
   if (!hasGovee) { box.textContent = "After you save a key, your lights appear here."; return; }
@@ -1833,7 +1866,7 @@ function collectHotkeys() {
 /* =========================================================
    ALERTS: a bar across the top for time-sensitive things
    ========================================================= */
-const AB_ICON = { Calendar: "📅", Claude: "✳️", Weather: "🌧️", Messages: "💬", Upwork: "💼", Dashboard: "📊", Site: "🌐", Mercor: "🧠", Email: "✉️", Jobs: "💼" };
+const AB_ICON = { Calendar: "📅", Claude: "✳️", Weather: "🌧️", Messages: "💬", Upwork: "💼", Dashboard: "📊", Site: "🌐", Mercor: "🧠", Email: "✉️", Jobs: "💼", Client: "💬" };
 let abList = [], abIdx = 0, abDismissed = new Set(), abSig = "";
 function localAlerts() {
   const on = Object.assign({ meeting: true, claude: true, rain: true, people: true }, prefs.alerts || {});
@@ -1861,6 +1894,11 @@ function localAlerts() {
     if (!c.unread || !people.some(p => c.name.toLowerCase().includes(p))) continue;
     const last = [...c.lines].reverse().find(l => !l.mine);
     out.push({ id: "text:" + c.chat + ":" + c.time, source: "Messages", level: "high", title: c.name, detail: last ? last.text : "New message", msg: c.open, go: "Open" });
+  }
+  if (on.comments !== false) for (const c of cmList) {
+    if (c.needs_reply && Date.now() - c.last_at < 30 * 60000)
+      out.push({ id: "cmt:" + c.id + ":" + c.last_at, source: "Client", level: "high", title: c.clientName + ": " + c.last_by,
+        detail: c.last_text, url: c.url, go: "Open" });
   }
   return out;
 }
@@ -1907,6 +1945,63 @@ $("abmain").onclick = () => {
 setInterval(() => { if (abList.length > 1) { abIdx = (abIdx + 1) % abList.length; drawAlert(); } }, 9000);
 setInterval(loadAlerts, 20000);
 setTimeout(loadAlerts, 3000);
+
+/* =========================================================
+   CLIENT COMMENTS (live from the bushkillconsulting.com previews)
+   and NEEDS ATTENTION (copied hourly from Jim's Dashboard)
+   ========================================================= */
+let cmList = [], hasFeed = false;
+function ago(ms) {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (m < 1) return "just now"; if (m < 60) return m + " min ago";
+  const h = Math.round(m / 60); if (h < 24) return h + " hr ago";
+  return new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+async function loadComments() {
+  if (SETTINGS_PAGE || !panelOn("comments")) return;
+  let d; try { d = await (await fetch("/api/comments")).json(); } catch (e) { return; }
+  if (!d.ok) {
+    $("cmcount").textContent = "";
+    $("cmlist").innerHTML = `<div class="empty">${d.error === "setup" ? "Add the comment feed key in settings → Client comments."
+      : d.error === "denied" ? "The website turned the key away. Check it in settings → Client comments." : "Can't reach bushkillconsulting.com right now."}</div>`;
+    cmList = []; return;
+  }
+  cmList = (d.comments || []).filter(c => !c.resolved);
+  const waiting = cmList.filter(c => c.needs_reply).length;
+  $("cmcount").textContent = cmList.length ? (waiting ? waiting + " waiting on you" : cmList.length + " open") : "";
+  $("cmlist").innerHTML = cmList.length ? cmList.slice(0, 8).map((c, i) => `
+    <button class="drow ${c.needs_reply ? "hot" : ""}" data-cm="${i}">
+      <span class="dt">${esc(c.last_text || c.text)}</span>
+      <span class="dm">${esc(c.clientName)} · ${esc(c.pageName)} · ${esc(c.last_by)} · ${esc(ago(c.last_at))}${c.replies ? " · " + c.replies + (c.replies === 1 ? " reply" : " replies") : ""}</span>
+    </button>`).join("") : `<div class="empty">No open client comments.</div>`;
+}
+$("cmlist").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-cm]"); if (!b) return;
+  const c = cmList[+b.dataset.cm]; if (c) macOpen({ kind: "alert-open", url: c.url }, b);
+});
+setInterval(loadComments, 60000);
+
+let attList = [], dashUrl = "";
+async function loadAttention() {
+  if (SETTINGS_PAGE || !panelOn("attention")) return;
+  let d; try { d = await (await fetch("/api/dashboard")).json(); } catch (e) { return; }
+  dashUrl = d.dashboard || "";
+  if (!d.ok) { $("attcount").textContent = ""; $("attlist").innerHTML = `<div class="empty">Waiting for Claude's next hourly copy from your dashboard.</div>`; return; }
+  attList = d.attention || [];
+  $("attcount").textContent = attList.length ? attList.length + " open" : "";
+  $("attlist").innerHTML = attList.length ? attList.slice(0, 8).map((a, i) => `
+    <button class="drow ${a.status === "open" ? "" : "dim"}" data-att="${i}">
+      <span class="dt">${esc(a.title)}</span><span class="dm">${esc([a.account, a.detail].filter(Boolean).join(" · "))}</span>
+    </button>`).join("") : `<div class="empty">Nothing needs you right now.</div>`;
+  $("attupd").textContent = d.updated ? "as of " + new Date(d.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+}
+$("attlist").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-att]"); if (!b) return;
+  const a = attList[+b.dataset.att]; if (a) macOpen({ kind: "alert-open", url: a.link }, b);
+});
+$("attlabel").addEventListener("click", () => { if (dashUrl) macOpen({ kind: "alert-open", url: dashUrl }); });
+$("attlabel").style.cursor = "pointer";
+setInterval(loadAttention, 120000);
 
 /* settings: weather location and the action list */
 let wxDraft = null;
@@ -2303,6 +2398,7 @@ $("save").onclick = async () => {
   try {
     const body = { calendars: cals, layout: newLayout, prefs: newPrefs };
     if ($("goveeKey").value.trim()) { body.goveeKey = $("goveeKey").value.trim(); hasGovee = true; }
+    if ($("feedId").value.trim() && $("feedSecret").value.trim()) { body.feedClientId = $("feedId").value.trim(); body.feedClientSecret = $("feedSecret").value.trim(); hasFeed = true; }
     if (document.querySelector("#namerows input[data-key]")) {
       body.nameOverrides = collectOverrides();
       body.hiddenSenders = [...document.querySelectorAll("#namerows input[data-hide]:checked")].map(i => i.dataset.hide);

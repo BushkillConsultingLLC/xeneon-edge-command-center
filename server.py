@@ -394,7 +394,8 @@ def open_meeting(url):
 
 
 # ---------------- layout (which panels, which services) ----------------
-PANEL_IDS = ("calendar", "messages", "notifications", "music", "ai", "reminders", "weather", "actions", "lights", "hotkeys")
+PANEL_IDS = ("calendar", "messages", "notifications", "music", "ai", "reminders", "weather", "actions", "lights", "hotkeys",
+             "comments", "attention")
 # Older versions split the Edge into 8 zones: 1-4 across the top, 5-8 across the bottom.
 GRID_W, GRID_H = 8, 4
 # Each panel gets a box on an 8 x 4 grid: [x, y, width, height] in cells.
@@ -734,6 +735,67 @@ def file_alerts():
 def alerts_view():
     items, updated = file_alerts()
     return {"ok": True, "alerts": items, "updated": updated, "dismissed": list(_dismissed().keys())}
+
+
+# ---------------- Client preview comments (bushkillconsulting.com) ----------------
+FEED_URL = os.environ.get("CC_FEED_URL", "https://bushkillconsulting.com/clients/_feed/comments")
+_feed = {"t": 0, "data": None}
+
+
+def client_comments():
+    cfg = load_config()
+    cid, sec = cfg.get("feedClientId"), cfg.get("feedClientSecret")
+    if not (cid and sec):
+        return {"ok": False, "error": "setup"}
+    if _feed["data"] is not None and time.time() - _feed["t"] < 40:
+        return _feed["data"]
+    req = urllib.request.Request(FEED_URL, headers={"CF-Access-Client-Id": cid, "CF-Access-Client-Secret": sec,
+                                                     "User-Agent": "CommandCenter/1.0", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            raw = json.loads(r.read().decode("utf-8"))
+        items = []
+        for c in (raw.get("comments") or [])[:40]:
+            url = str(c.get("url", ""))
+            if not url.startswith("https://bushkillconsulting.com/clients/"):
+                continue
+            items.append({k: c.get(k) for k in ("client", "clientName", "id", "pageName", "name", "text", "replies",
+                                                 "resolved", "last_at", "last_by", "last_text", "needs_reply")} | {"url": url})
+        out = {"ok": True, "comments": items, "updated": time.time()}
+    except Exception as e:
+        msg = str(e)
+        out = {"ok": False, "error": "denied" if ("403" in msg or "401" in msg) else "offline", "detail": msg[:200]}
+        if _feed["data"] and _feed["data"].get("ok"):
+            out = dict(_feed["data"], stale=True)
+    _feed.update(t=time.time(), data=out)
+    return out
+
+
+# ---------------- Items copied from Jim's Dashboard (hourly, by Claude) ----------------
+DASH_FILE = os.path.join(ROOT, "dashboard.json")
+DASH_URL = "https://claude.ai/artifact/C9n3NXP1q72BP4HnrhWbib"
+
+
+def dashboard_view():
+    try:
+        with open(DASH_FILE) as f:
+            raw = json.load(f)
+    except Exception:
+        return {"ok": False, "error": "none"}
+    att = []
+    for a in (raw.get("attention") or [])[:20]:
+        if not isinstance(a, dict) or not a.get("title"):
+            continue
+        link = str(a.get("link") or "")
+        att.append({"id": str(a.get("id", ""))[:80], "title": str(a["title"])[:160], "detail": str(a.get("detail", ""))[:300],
+                    "account": str(a.get("account", ""))[:20], "status": str(a.get("status", ""))[:20],
+                    "link": link if link.startswith("https://") else DASH_URL})
+    return {"ok": True, "attention": att, "updated": raw.get("updated"), "dashboard": DASH_URL}
+
+
+def dashboard_links():
+    d = dashboard_view()
+    return {a["link"] for a in d.get("attention", [])} | {DASH_URL}
 
 
 def dismiss_alert(aid):
@@ -1830,7 +1892,7 @@ class Handler(SimpleHTTPRequestHandler):
             cals = [{"name": c.get("name", ""), "color": c.get("color", ""),
                      "hasUrl": bool(c.get("url"))} for c in cfg.get("calendars", [])]
             return self._json({"calendars": cals, "layout": get_layout(), "prefs": get_prefs(),
-                               "hasGoveeKey": bool(cfg.get("goveeKey")), "rev": int(cfg.get("rev", 0))})
+                               "hasGoveeKey": bool(cfg.get("goveeKey")), "hasFeedKey": bool(cfg.get("feedClientId")), "rev": int(cfg.get("rev", 0))})
         if p == "/api/music":
             return self._json(music_state())
         if p == "/api/icon":
@@ -1898,6 +1960,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(hotkey_view())
         if p == "/api/alerts":
             return self._json(alerts_view())
+        if p == "/api/comments":
+            return self._json(client_comments())
+        if p == "/api/dashboard":
+            return self._json(dashboard_view())
         if p == "/api/menus":
             return self._json(app_menus(parse_qs(u.query).get("app", [""])[0]))
         if p == "/api/lights":
@@ -1977,7 +2043,9 @@ class Handler(SimpleHTTPRequestHandler):
                     # only links that are in the current alerts file (or a meeting link the Edge found)
                     url = str(body.get("url", ""))
                     known = {a["url"] for a in file_alerts()[0] if a["url"]}
-                    ok = url.startswith("https://") and (url in known or urlparse(url).hostname in MEETING_HOSTS or
+                    known |= dashboard_links()
+                    ok = url.startswith("https://") and (url in known or url.startswith("https://bushkillconsulting.com/clients/") or
+                                                          urlparse(url).hostname in MEETING_HOSTS or
                                                           any((urlparse(url).hostname or "").endswith("." + h) for h in MEETING_HOSTS))
                     ok = ok and mac_open([url])
                 elif kind == "hotkey":
@@ -2067,6 +2135,13 @@ class Handler(SimpleHTTPRequestHandler):
                     cfg["goveeKey"] = k
                 _govee["devices"] = None
                 _govee["states"] = {}
+            fid, fsec = body.get("feedClientId"), body.get("feedClientSecret")
+            if isinstance(fid, str) and fid.strip():
+                if fid.strip() == "__clear__":
+                    cfg.pop("feedClientId", None); cfg.pop("feedClientSecret", None)
+                elif re.fullmatch(r"[A-Za-z0-9.]{10,80}", fid.strip()) and isinstance(fsec, str) and re.fullmatch(r"[A-Za-z0-9]{20,120}", fsec.strip()):
+                    cfg["feedClientId"], cfg["feedClientSecret"] = fid.strip(), fsec.strip()
+                _feed.update(t=0, data=None)
             if isinstance(body.get("hiddenSenders"), list):
                 cfg["hiddenSenders"] = sorted({norm_handle(str(k)[:120]) for k in body["hiddenSenders"][:200] if str(k).strip()} - {""})
             if isinstance(body.get("layout"), dict):
