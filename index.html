@@ -1951,7 +1951,7 @@ setTimeout(loadAlerts, 3000);
    CLIENT COMMENTS (live from the bushkillconsulting.com previews)
    and NEEDS ATTENTION (copied hourly from Jim's Dashboard)
    ========================================================= */
-let cmList = [], hasFeed = false;
+let cmList = [], hasFeed = false, feedErr = "";
 function ago(ms) {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
   if (m < 1) return "just now"; if (m < 60) return m + " min ago";
@@ -2414,9 +2414,12 @@ $("save").onclick = async () => {
       return;
     }
     cfgRev = r.rev != null ? r.rev : cfgRev;
+    if (r.feedKeyError) { hasFeed = false; feedErr = r.feedKeyError; }
   } catch (e) { layout = newLayout; }
   Object.assign(prefs, newPrefs);
-  if (SETTINGS_PAGE) { await openSetup(); setDirty = false; $("savedmsg").style.color = ""; $("savedmsg").textContent = "Saved. The Edge updates within a few seconds."; return; }
+  if (SETTINGS_PAGE) { await openSetup(); setDirty = false;
+    if (feedErr) { $("savedmsg").style.color = "var(--amber)"; $("savedmsg").textContent = "Saved, except the comment feed key: " + feedErr; feedErr = ""; return; }
+    $("savedmsg").style.color = ""; $("savedmsg").textContent = "Saved. The Edge updates within a few seconds."; return; }
   $("setup").classList.remove("show");
   if (oldCid !== prefs.spotifyClientId) ["spAccess", "spRefresh", "spExpires"].forEach(store.del);
   applyLayout(); loadCalendars();

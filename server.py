@@ -2175,12 +2175,20 @@ class Handler(SimpleHTTPRequestHandler):
                     cfg["goveeKey"] = k
                 _govee["devices"] = None
                 _govee["states"] = {}
+            feed_err = ""
             fid, fsec = body.get("feedClientId"), body.get("feedClientSecret")
             if isinstance(fid, str) and fid.strip():
-                if fid.strip() == "__clear__":
+                def _clean(v):
+                    # Cloudflare's copy button includes the header name, e.g. "CF-Access-Client-Id: abc.access"
+                    v = re.sub(r"(?i)^\s*cf-access-client-(id|secret)\s*[:=]\s*", "", str(v or ""))
+                    return v.strip().strip('"\'').strip()
+                fid_c, fsec_c = _clean(fid), _clean(fsec)
+                if fid_c == "__clear__":
                     cfg.pop("feedClientId", None); cfg.pop("feedClientSecret", None)
-                elif re.fullmatch(r"[A-Za-z0-9.]{10,80}", fid.strip()) and isinstance(fsec, str) and re.fullmatch(r"[A-Za-z0-9]{20,120}", fsec.strip()):
-                    cfg["feedClientId"], cfg["feedClientSecret"] = fid.strip(), fsec.strip()
+                elif re.fullmatch(r"[A-Za-z0-9._-]{10,120}", fid_c) and re.fullmatch(r"[A-Za-z0-9._-]{20,200}", fsec_c):
+                    cfg["feedClientId"], cfg["feedClientSecret"] = fid_c, fsec_c
+                else:
+                    feed_err = "The Client ID or Secret doesn't look right. Paste just the value Cloudflare shows for each."
                 _feed.update(t=0, data=None)
             if isinstance(body.get("hiddenSenders"), list):
                 cfg["hiddenSenders"] = sorted({norm_handle(str(k)[:120]) for k in body["hiddenSenders"][:200] if str(k).strip()} - {""})
@@ -2201,7 +2209,7 @@ class Handler(SimpleHTTPRequestHandler):
                 cfg["prefs"] = get_prefs()
             cfg["rev"] = int(cfg.get("rev", 0)) + 1     # tells the Edge to pick up the change
             save_config(cfg)
-            return self._json({"ok": True, "layout": get_layout(), "prefs": get_prefs(), "rev": cfg["rev"]})
+            return self._json({"ok": True, "layout": get_layout(), "prefs": get_prefs(), "rev": cfg["rev"], "feedKeyError": feed_err})
         except Exception as e:
             return self._json({"ok": False, "error": str(e)}, 400)
 
