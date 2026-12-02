@@ -710,7 +710,44 @@ def _dismissed():
         return {}
 
 
+# Since Dec 1, 2026 the hourly Claude task saves its files to Google Drive
+# ("Claude exports/Command Center"); the NAS syncs that folder to the path in
+# alerts-folder.txt. Copy the newest alerts-*.json and dashboard-*.json from there.
+FOLDER_FILE = os.path.join(ROOT, "alerts-folder.txt")
+_folder_sync = {"t": 0}
+
+
+def sync_from_folder():
+    if time.time() - _folder_sync["t"] < 30:
+        return
+    _folder_sync["t"] = time.time()
+    try:
+        with open(FOLDER_FILE) as f:
+            folder = f.read().strip()
+    except Exception:
+        return
+    if not folder or not os.path.isdir(folder):
+        return
+    for prefix, dest in (("alerts-", ALERTS_FILE), ("dashboard-", os.path.join(ROOT, "dashboard.json"))):
+        try:
+            files = sorted(glob.glob(os.path.join(folder, prefix + "*.json")))
+            if not files:
+                continue
+            newest = files[-1]                       # names carry a UTC timestamp, so the last sorts newest
+            if os.path.exists(dest) and os.path.getmtime(dest) >= os.path.getmtime(newest):
+                continue
+            with open(newest) as f:
+                data = json.load(f)                  # only copy a complete, valid file
+            tmp = dest + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(data, f)
+            os.replace(tmp, dest)
+        except Exception:
+            continue
+
+
 def file_alerts():
+    sync_from_folder()
     try:
         with open(ALERTS_FILE) as f:
             raw = json.load(f)
@@ -777,6 +814,7 @@ DASH_URL = "https://claude.ai/artifact/C9n3NXP1q72BP4HnrhWbib"
 
 
 def dashboard_view():
+    sync_from_folder()
     try:
         with open(DASH_FILE) as f:
             raw = json.load(f)
@@ -786,6 +824,8 @@ def dashboard_view():
     for a in (raw.get("attention") or [])[:20]:
         if not isinstance(a, dict) or not a.get("title"):
             continue
+        if re.search(r" preview \([^)]*\): ", str(a["title"])):
+            continue                                  # client comments have their own live panel
         link = str(a.get("link") or "")
         att.append({"id": str(a.get("id", ""))[:80], "title": str(a["title"])[:160], "detail": str(a.get("detail", ""))[:300],
                     "account": str(a.get("account", ""))[:20], "status": str(a.get("status", ""))[:20],
