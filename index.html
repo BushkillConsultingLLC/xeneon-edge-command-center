@@ -597,6 +597,13 @@
     <div class="dupd" id="attupd"></div>
   </section>
 
+  <!-- CLIENT PLAN (from the dashboard) -->
+  <section class="panel" id="planp">
+    <div class="label" id="planlabel">Client plan<span class="sp"></span><span class="pill" id="plancount"></span></div>
+    <div class="dlist" id="planlist"><div class="empty">Loading…</div></div>
+    <div class="dupd" id="planupd"></div>
+  </section>
+
   <!-- REMINDERS -->
   <section class="panel" id="remp">
     <div class="label" id="remlabel">Reminders<span class="sp"></span><span class="pill" id="remcount"></span></div>
@@ -801,9 +808,9 @@ const PALETTE = ["#6aa8ff", "#1ed760", "#c3a6ff", "#f5b942", "#ff8a65", "#4dd0e1
 /* =========================================================
    LAYOUT (which panels show, how wide, in what order)
    ========================================================= */
-const PANEL_EL = { calendar: "cal", messages: "msgp", notifications: "notif", music: "spot", ai: "cl", reminders: "remp", weather: "wxp", actions: "actp", lights: "lightp", hotkeys: "hkp", comments: "cmp", attention: "attp" };
-const PANEL_NAME = { calendar: "Calendar", messages: "Messages", notifications: "Notifications", music: "Music", ai: "AI assistant", reminders: "Reminders", weather: "Weather", actions: "Quick Actions", lights: "Lights", hotkeys: "Hot Keys", comments: "Client comments", attention: "Needs attention" };
-const PANEL_COLOR = { calendar: "#6aa8ff", messages: "#c3a6ff", notifications: "#f2555a", music: "#1ed760", ai: "#d97757", reminders: "#f5b942", weather: "#4dd0e1", actions: "#b0bec5", lights: "#ffd166", hotkeys: "#9575cd", comments: "#e07a5f", attention: "#f2555a" };
+const PANEL_EL = { calendar: "cal", messages: "msgp", notifications: "notif", music: "spot", ai: "cl", reminders: "remp", weather: "wxp", actions: "actp", lights: "lightp", hotkeys: "hkp", comments: "cmp", attention: "attp", plan: "planp" };
+const PANEL_NAME = { calendar: "Calendar", messages: "Messages", notifications: "Notifications", music: "Music", ai: "AI assistant", reminders: "Reminders", weather: "Weather", actions: "Quick Actions", lights: "Lights", hotkeys: "Hot Keys", comments: "Client comments", attention: "Needs attention", plan: "Client plan" };
+const PANEL_COLOR = { calendar: "#6aa8ff", messages: "#c3a6ff", notifications: "#f2555a", music: "#1ed760", ai: "#d97757", reminders: "#f5b942", weather: "#4dd0e1", actions: "#b0bec5", lights: "#ffd166", hotkeys: "#9575cd", comments: "#e07a5f", attention: "#f2555a", plan: "#2e6da4" };
 const GW = 8, GH = 4;      // the Edge as a grid: 8 cells across, 4 down
 let layout = { boxes: { calendar: [0, 0, 2, 4], messages: [2, 0, 2, 4], music: [4, 0, 2, 4], ai: [6, 0, 2, 2], reminders: [6, 2, 2, 2] }, music: "spotify", ai: "claude", aiTask: true };
 const panelOn = id => !!(layout.boxes || {})[id];
@@ -839,7 +846,7 @@ function applyLayout() {
     }
   });
   if (SETTINGS_PAGE) return;     // the settings tab shows no panels
-  loadBadges(); loadReminders(false); loadWeather(); renderActions(); loadLights(); hkSig = ""; loadHotkeys(); loadAlerts(); loadComments(); loadAttention();
+  loadBadges(); loadReminders(false); loadWeather(); renderActions(); loadLights(); hkSig = ""; loadHotkeys(); loadAlerts(); loadComments(); loadAttention(); loadPlan();
   applyAi();
   applyMusicMode();
 }
@@ -2003,6 +2010,35 @@ $("attlist").addEventListener("click", ev => {
 $("attlabel").addEventListener("click", () => { if (dashUrl) macOpen({ kind: "alert-open", url: dashUrl }); });
 $("attlabel").style.cursor = "pointer";
 setInterval(loadAttention, 120000);
+
+/* CLIENT PLAN: a client's build plan, copied hourly from the dashboard.
+   Shows steps done, your overdue and due-soon items, and who you're waiting on. Tap to open the plan. */
+let planList = [];
+async function loadPlan() {
+  if (SETTINGS_PAGE || !panelOn("plan")) return;
+  let d; try { d = await (await fetch("/api/dashboard")).json(); } catch (e) { return; }
+  planList = (d.ok && d.plans) || [];
+  if (!planList.length) { $("plancount").textContent = ""; $("planlist").innerHTML = `<div class="empty">Waiting for Claude's next hourly copy from your dashboard.</div>`; $("planupd").textContent = ""; return; }
+  const p = planList[0];
+  $("planlabel").firstChild.textContent = p.client;
+  $("plancount").textContent = p.total ? p.done + " of " + p.total + " done" : "";
+  const head = `<button class="drow ${p.overdue ? "hot" : ""}" data-plan="0">
+      <span class="dt">${p.overdue ? esc(p.overdue + " overdue · ") : ""}${esc(p.due_soon + " due in 3 days")}</span>
+      <span class="dm">${esc(p.waiting ? "Waiting on " + p.waiting : "Nothing waiting on others")}</span></button>`;
+  const rows = (p.items || []).slice(0, 6).map(it => `
+    <button class="drow ${it.late ? "hot" : ""}" data-plan="0">
+      <span class="dt">${esc(it.text)}</span><span class="dm">${esc([it.due, it.who].filter(Boolean).join(" · "))}</span>
+    </button>`).join("");
+  $("planlist").innerHTML = head + rows;
+  $("planupd").textContent = d.updated ? "as of " + new Date(d.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+}
+$("planlist").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-plan]"); if (!b) return;
+  const p = planList[+b.dataset.plan]; if (p) macOpen({ kind: "alert-open", url: p.link }, b);
+});
+$("planlabel").addEventListener("click", () => { const p = planList[0]; if (p) macOpen({ kind: "alert-open", url: p.link }); });
+$("planlabel").style.cursor = "pointer";
+setInterval(loadPlan, 120000);
 
 /* settings: weather location and the action list */
 let wxDraft = null;

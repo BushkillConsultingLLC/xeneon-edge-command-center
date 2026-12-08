@@ -395,7 +395,7 @@ def open_meeting(url):
 
 # ---------------- layout (which panels, which services) ----------------
 PANEL_IDS = ("calendar", "messages", "notifications", "music", "ai", "reminders", "weather", "actions", "lights", "hotkeys",
-             "comments", "attention")
+             "comments", "attention", "plan")
 # Older versions split the Edge into 8 zones: 1-4 across the top, 5-8 across the bottom.
 GRID_W, GRID_H = 8, 4
 # Each panel gets a box on an 8 x 4 grid: [x, y, width, height] in cells.
@@ -830,12 +830,27 @@ def dashboard_view():
         att.append({"id": str(a.get("id", ""))[:80], "title": str(a["title"])[:160], "detail": str(a.get("detail", ""))[:300],
                     "account": str(a.get("account", ""))[:20], "status": str(a.get("status", ""))[:20],
                     "link": link if link.startswith("https://") else DASH_URL})
-    return {"ok": True, "attention": att, "updated": raw.get("updated"), "dashboard": DASH_URL}
+    plans = []
+    for p in (raw.get("plans") or [])[:4]:
+        if not isinstance(p, dict) or not p.get("client"):
+            continue
+        link = str(p.get("link") or "")
+        items = []
+        for it in (p.get("items") or [])[:8]:
+            if isinstance(it, dict) and it.get("text"):
+                items.append({"text": str(it["text"])[:140], "due": str(it.get("due", ""))[:20],
+                              "late": bool(it.get("late")), "who": str(it.get("who", ""))[:40]})
+        num = lambda k: int(p.get(k) or 0) if str(p.get(k) or "0").isdigit() else 0
+        plans.append({"client": str(p["client"])[:60], "done": num("done"), "total": num("total"),
+                      "overdue": num("overdue"), "due_soon": num("due_soon"),
+                      "waiting": str(p.get("waiting", ""))[:160], "items": items,
+                      "link": link if link.startswith("https://") else DASH_URL})
+    return {"ok": True, "attention": att, "plans": plans, "updated": raw.get("updated"), "dashboard": DASH_URL}
 
 
 def dashboard_links():
     d = dashboard_view()
-    return {a["link"] for a in d.get("attention", [])} | {DASH_URL}
+    return {a["link"] for a in d.get("attention", [])} | {p["link"] for p in d.get("plans", [])} | {DASH_URL}
 
 
 def dismiss_alert(aid):
